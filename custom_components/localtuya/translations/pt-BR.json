@@ -34,7 +34,10 @@
         "abort": {
             "already_configured": "O dispositivo já foi configurado.",
             "device_success": "Dispositivo {dev_name} {action} com sucesso.",
-            "no_entities": "Não é possível remover todas as entidades de um dispositivo.\nSe você deseja excluir um dispositivo, insira-o no menu Dispositivos, clique nos 3 pontos no quadro 'Informações do dispositivo' e pressione o botão Excluir."
+            "no_entities": "Não é possível remover todas as entidades de um dispositivo.\nSe você deseja excluir um dispositivo, insira-o no menu Dispositivos, clique nos 3 pontos no quadro 'Informações do dispositivo' e pressione o botão Excluir.",
+            "device_config_changed": "O dispositivo mudou enquanto o formulário estava aberto. Reabra as opções.",
+            "safe_edit_keep_entities": "A remoção de entidades na edição está desativada.",
+            "device_exists": "O dispositivo já existe. Edite-o."
         },
         "error": {
             "authentication_failed": "Falha ao autenticar.\n{msg}",
@@ -94,11 +97,11 @@
                     "friendly_name": "Nome",
                     "host": "Host",
                     "device_id": "ID do dispositivo",
-                    "local_key": "Local key",
+                    "local_key": "Dispositivo existente: deixe em branco para manter a chave local. Novo dispositivo: informe a chave.",
                     "protocol_version": "Versão do protocolo",
                     "enable_debug": "Ative a depuração para este dispositivo (a depuração também deve ser ativada em configuration.yaml)",
                     "scan_interval": "Intervalo de escaneamento (segundos, somente quando não estiver atualizando automaticamente)",
-                    "entities": "Entidades (desmarque uma entidade para removê-la)"
+                    "entities": "Mantenha todas as entidades existentes selecionadas."
                 }
             },
             "pick_entity_type": {
@@ -164,7 +167,7 @@
                     "fan_speed_min": "Velocidade mínima do ventilador inteiro",
                     "fan_speed_max": "Velocidade máxima do ventilador inteiro",
                     "fan_speed_ordered_list": "Lista de modos de velocidade do ventilador (substitui a velocidade min/max)",
-                    "fan_direction":"Direção do ventilador dps",
+                    "fan_direction": "Direção do ventilador dps",
                     "fan_direction_forward": "Seqüência de dps para frente",
                     "fan_direction_reverse": "String dps reversa",
                     "current_temperature_dp": "Temperatura atual",

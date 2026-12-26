@@ -2,10 +2,10 @@
 import errno
 import logging
 import time
+from copy import deepcopy
 from importlib import import_module
 
 import homeassistant.helpers.config_validation as cv
-import homeassistant.helpers.entity_registry as er
 import voluptuous as vol
 from homeassistant import config_entries, core, exceptions
 from homeassistant.const import (
@@ -50,6 +50,7 @@ from .const import (
     PLATFORMS,
 )
 from .discovery import discover
+from .key_safety import async_probe_local_key, valid_local_key
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -60,6 +61,8 @@ NO_ADDITIONAL_ENTITIES = "no_additional_entities"
 SELECTED_DEVICE = "selected_device"
 
 CUSTOM_DEVICE = "..."
+UNSET_DP = "Not configured (clear DP)"
+CLEARABLE_SWITCH_DPS = {"current", "current_consumption", "voltage"}
 
 CONF_ACTIONS = {
     CONF_ADD_DEVICE: "Add a new device",
@@ -136,7 +139,7 @@ def options_schema(entities):
         {
             vol.Required(CONF_FRIENDLY_NAME): cv.string,
             vol.Required(CONF_HOST): cv.string,
-            vol.Required(CONF_LOCAL_KEY): cv.string,
+            vol.Optional(CONF_LOCAL_KEY, default=""): cv.string,
             vol.Required(CONF_PROTOCOL_VERSION, default="3.3"): vol.In(
                 ["3.1", "3.2", "3.3", "3.4"]
             ),
@@ -191,7 +194,16 @@ def platform_schema(platform, dps_strings, allow_id=True, yaml=False):
     if allow_id:
         schema[vol.Required(CONF_ID)] = vol.In(dps_strings)
     schema[vol.Required(CONF_FRIENDLY_NAME)] = str
-    return vol.Schema(schema).extend(flow_schema(platform, dps_strings))
+    fields = flow_schema(platform, dps_strings)
+    if not allow_id and not yaml and platform == "switch":
+        fields = {
+            (vol.Optional(field.schema, default=UNSET_DP)
+             if field.schema in CLEARABLE_SWITCH_DPS else field):
+            (vol.In([*dps_strings, UNSET_DP])
+             if field.schema in CLEARABLE_SWITCH_DPS else validator)
+            for field, validator in fields.items()
+        }
+    return vol.Schema(schema).extend(fields)
 
 
 def flow_schema(platform, dps_strings):
@@ -204,6 +216,8 @@ def strip_dps_values(user_input, dps_strings):
     """Remove values and keep only index for DPS config items."""
     stripped = {}
     for field, value in user_input.items():
+        if value == UNSET_DP and field in CLEARABLE_SWITCH_DPS:
+            continue
         if value in dps_strings:
             stripped[field] = int(user_input[field].split(" ")[0])
         else:
@@ -403,6 +417,7 @@ class LocalTuyaOptionsFlowHandler(config_entries.OptionsFlow):
         self.selected_platform = None
         self.discovered_devices = {}
         self.entities = []
+        self._original_device = None
 
     async def async_step_init(self, user_input=None):
         """Manage basic options."""
@@ -475,6 +490,8 @@ class LocalTuyaOptionsFlowHandler(config_entries.OptionsFlow):
         """Handle adding a new device."""
         # Use cache if available or fallback to manual discovery
         self.editing_device = False
+        self._original_device = None
+        self.entities = []
         self.selected_device = None
         errors = {}
         if user_input is not None:
@@ -521,9 +538,12 @@ class LocalTuyaOptionsFlowHandler(config_entries.OptionsFlow):
         errors = {}
         if user_input is not None:
             self.selected_device = user_input[SELECTED_DEVICE]
-            dev_conf = self.config_entry.data[CONF_DEVICES][self.selected_device]
-            self.dps_strings = dev_conf.get(CONF_DPS_STRINGS, gen_dps_strings())
-            self.entities = dev_conf[CONF_ENTITIES]
+            dev_conf = self.config_entry.data[CONF_DEVICES].get(self.selected_device)
+            if dev_conf is None:
+                return self.async_abort(reason="device_config_changed")
+            self._original_device = deepcopy(dev_conf)
+            self.dps_strings = deepcopy(dev_conf.get(CONF_DPS_STRINGS, gen_dps_strings()))
+            self.entities = deepcopy(dev_conf[CONF_ENTITIES])
 
             return await self.async_step_configure_device()
 
@@ -545,53 +565,45 @@ class LocalTuyaOptionsFlowHandler(config_entries.OptionsFlow):
         dev_id = self.selected_device
         if user_input is not None:
             try:
-                self.device_data = user_input.copy()
+                if self.editing_device:
+                    original = self._original_device
+                    # A blank key means keep the existing key; cloud cache is never a default.
+                    self.device_data = deepcopy(original)
+                    self.device_data.update({
+                        k: v for k, v in user_input.items()
+                        if k not in (CONF_DEVICE_ID, CONF_ENTITIES, CONF_ENABLE_ADD_ENTITIES,
+                                     CONF_LOCAL_KEY, CONF_DPS_STRINGS)
+                    })
+                    candidate = user_input.get(CONF_LOCAL_KEY) or original[CONF_LOCAL_KEY]
+                    if not valid_local_key(candidate):
+                        raise InvalidAuth
+                    self.device_data[CONF_LOCAL_KEY] = candidate
+                    if not user_input.get(CONF_ENABLE_ADD_ENTITIES):
+                        selected = {int(entity.split(":")[0]) for entity in user_input[CONF_ENTITIES]}
+                        existing = {entity[CONF_ID] for entity in self.entities}
+                        if selected != existing:
+                            return self.async_abort(reason="safe_edit_keep_entities")
+                    # Reject changed connection settings unless a read-only local query succeeds.
+                    if any(self.device_data.get(k) != original.get(k)
+                           for k in (CONF_LOCAL_KEY, CONF_HOST, CONF_PROTOCOL_VERSION)):
+                        if not await async_probe_local_key(
+                            self.device_data[CONF_HOST], dev_id, candidate,
+                            self.device_data[CONF_PROTOCOL_VERSION]
+                        ):
+                            raise InvalidAuth
+                    if user_input.get(CONF_ENABLE_ADD_ENTITIES):
+                        self.editing_device = False
+                        return await self.async_step_pick_entity_type()
+                    self.device_data[CONF_ENTITIES] = []
+                    return await self.async_step_configure_entity()
+
+                self.device_data = deepcopy(user_input)
+                if not valid_local_key(self.device_data.get(CONF_LOCAL_KEY)):
+                    raise InvalidAuth
                 if dev_id is not None:
-                    # self.device_data[CONF_PRODUCT_KEY] = self.devices[
-                    #     self.selected_device
-                    # ]["productKey"]
                     cloud_devs = self.hass.data[DOMAIN][DATA_CLOUD].device_list
                     if dev_id in cloud_devs:
-                        self.device_data[CONF_MODEL] = cloud_devs[dev_id].get(
-                            CONF_PRODUCT_NAME
-                        )
-                if self.editing_device:
-                    if user_input[CONF_ENABLE_ADD_ENTITIES]:
-                        self.editing_device = False
-                        user_input[CONF_DEVICE_ID] = dev_id
-                        self.device_data.update(
-                            {
-                                CONF_DEVICE_ID: dev_id,
-                                CONF_DPS_STRINGS: self.dps_strings,
-                            }
-                        )
-                        return await self.async_step_pick_entity_type()
-
-                    self.device_data.update(
-                        {
-                            CONF_DEVICE_ID: dev_id,
-                            CONF_DPS_STRINGS: self.dps_strings,
-                            CONF_ENTITIES: [],
-                        }
-                    )
-                    if len(user_input[CONF_ENTITIES]) == 0:
-                        return self.async_abort(
-                            reason="no_entities",
-                            description_placeholders={},
-                        )
-                    if user_input[CONF_ENTITIES]:
-                        entity_ids = [
-                            int(entity.split(":")[0])
-                            for entity in user_input[CONF_ENTITIES]
-                        ]
-                        device_config = self.config_entry.data[CONF_DEVICES][dev_id]
-                        self.entities = [
-                            entity
-                            for entity in device_config[CONF_ENTITIES]
-                            if entity[CONF_ID] in entity_ids
-                        ]
-                        return await self.async_step_configure_entity()
-
+                        self.device_data[CONF_MODEL] = cloud_devs[dev_id].get(CONF_PRODUCT_NAME)
                 self.dps_strings = await validate_input(self.hass, user_input)
                 return await self.async_step_pick_entity_type()
             except CannotConnect:
@@ -600,27 +612,15 @@ class LocalTuyaOptionsFlowHandler(config_entries.OptionsFlow):
                 errors["base"] = "invalid_auth"
             except EmptyDpsList:
                 errors["base"] = "empty_dps"
-            except Exception as ex:
-                _LOGGER.exception("Unexpected exception: %s", ex)
+            except Exception:
+                _LOGGER.warning("Device configuration validation failed")
                 errors["base"] = "unknown"
 
         defaults = {}
         if self.editing_device:
-            # If selected device exists as a config entry, load config from it
-            defaults = self.config_entry.data[CONF_DEVICES][dev_id].copy()
-            cloud_devs = self.hass.data[DOMAIN][DATA_CLOUD].device_list
+            defaults = deepcopy(self._original_device)
+            defaults[CONF_LOCAL_KEY] = ""
             placeholders = {"for_device": f" for device `{dev_id}`"}
-            if dev_id in cloud_devs:
-                cloud_local_key = cloud_devs[dev_id].get(CONF_LOCAL_KEY)
-                if defaults[CONF_LOCAL_KEY] != cloud_local_key:
-                    _LOGGER.info(
-                        "New local_key detected: new %s vs old %s",
-                        cloud_local_key,
-                        defaults[CONF_LOCAL_KEY],
-                    )
-                    defaults[CONF_LOCAL_KEY] = cloud_devs[dev_id].get(CONF_LOCAL_KEY)
-                    note = "\nNOTE: a new local_key has been retrieved using cloud API"
-                    placeholders = {"for_device": f" for device `{dev_id}`.{note}"}
             defaults[CONF_ENABLE_ADD_ENTITIES] = False
             schema = schema_defaults(options_schema(self.entities), **defaults)
         else:
@@ -637,7 +637,9 @@ class LocalTuyaOptionsFlowHandler(config_entries.OptionsFlow):
                 defaults[CONF_PROTOCOL_VERSION] = device.get("version")
                 cloud_devs = self.hass.data[DOMAIN][DATA_CLOUD].device_list
                 if dev_id in cloud_devs:
-                    defaults[CONF_LOCAL_KEY] = cloud_devs[dev_id].get(CONF_LOCAL_KEY)
+                    key = cloud_devs[dev_id].get(CONF_LOCAL_KEY)
+                    if valid_local_key(key):
+                        defaults[CONF_LOCAL_KEY] = key
                     defaults[CONF_FRIENDLY_NAME] = cloud_devs[dev_id].get(CONF_NAME)
             schema = schema_defaults(DEVICE_SCHEMA, **defaults)
 
@@ -660,17 +662,7 @@ class LocalTuyaOptionsFlowHandler(config_entries.OptionsFlow):
                     CONF_ENTITIES: self.entities,
                 }
 
-                dev_id = self.device_data.get(CONF_DEVICE_ID)
-
-                new_data = self.config_entry.data.copy()
-                new_data[ATTR_UPDATED_AT] = str(int(time.time() * 1000))
-                new_data[CONF_DEVICES].update({dev_id: config})
-
-                self.hass.config_entries.async_update_entry(
-                    self.config_entry,
-                    data=new_data,
-                )
-                return self.async_create_entry(title="", data={})
+                return self._commit_device(config)
 
             self.selected_platform = user_input[PLATFORM_TO_ADD]
             return await self.async_step_configure_entity()
@@ -684,6 +676,22 @@ class LocalTuyaOptionsFlowHandler(config_entries.OptionsFlow):
             )
 
         return self.async_show_form(step_id="pick_entity_type", data_schema=schema)
+
+    def _commit_device(self, config):
+        """Commit one independent device config without touching the entity registry."""
+        dev_id = config[CONF_DEVICE_ID]
+        new_data = dict(self.config_entry.data)
+        devices = dict(new_data[CONF_DEVICES])
+        if self._original_device is not None:
+            if devices.get(dev_id) != self._original_device:
+                return self.async_abort(reason="device_config_changed")
+        elif dev_id in devices:
+            return self.async_abort(reason="device_exists")
+        devices[dev_id] = deepcopy(config)
+        new_data[CONF_DEVICES] = devices
+        new_data[ATTR_UPDATED_AT] = str(int(time.time() * 1000))
+        self.hass.config_entries.async_update_entry(self.config_entry, data=new_data)
+        return self.async_create_entry(title="", data={})
 
     def available_dps_strings(self):
         """Return list of DPs use by the device's entities."""
@@ -732,36 +740,26 @@ class LocalTuyaOptionsFlowHandler(config_entries.OptionsFlow):
         errors = {}
         if user_input is not None:
             if self.editing_device:
-                entity = strip_dps_values(user_input, self.dps_strings)
+                entity = deepcopy(self.current_entity)
+                # Only explicit clearing of the supported optional switch DP selectors
+                # removes a setting; unknown metadata and omitted fields are preserved.
+                if entity[CONF_PLATFORM] == "switch":
+                    for field in CLEARABLE_SWITCH_DPS:
+                        if user_input.get(field) == UNSET_DP:
+                            entity.pop(field, None)
+                entity.update(strip_dps_values(user_input, self.dps_strings))
                 entity[CONF_ID] = self.current_entity[CONF_ID]
                 entity[CONF_PLATFORM] = self.current_entity[CONF_PLATFORM]
                 self.device_data[CONF_ENTITIES].append(entity)
 
                 if len(self.entities) == len(self.device_data[CONF_ENTITIES]):
-                    # finished editing device. Let's store the new config entry....
-                    dev_id = self.device_data[CONF_DEVICE_ID]
-                    new_data = self.config_entry.data.copy()
-                    entry_id = self.config_entry.entry_id
-                    # removing entities from registry (they will be recreated)
-                    ent_reg = er.async_get(self.hass)
-                    reg_entities = {
-                        ent.unique_id: ent.entity_id
-                        for ent in er.async_entries_for_config_entry(ent_reg, entry_id)
-                        if dev_id in ent.unique_id
-                    }
-                    for entity_id in reg_entities.values():
-                        ent_reg.async_remove(entity_id)
-
-                    new_data[CONF_DEVICES][dev_id] = self.device_data
-                    new_data[ATTR_UPDATED_AT] = str(int(time.time() * 1000))
-                    self.hass.config_entries.async_update_entry(
-                        self.config_entry,
-                        data=new_data,
-                    )
-                    return self.async_create_entry(title="", data={})
+                    return self._commit_device(self.device_data)
             else:
-                user_input[CONF_PLATFORM] = self.selected_platform
-                self.entities.append(strip_dps_values(user_input, self.dps_strings))
+                entity = strip_dps_values(user_input, self.dps_strings)
+                entity[CONF_PLATFORM] = self.selected_platform
+                if entity[CONF_ID] in {item[CONF_ID] for item in self.entities}:
+                    return self.async_abort(reason="safe_edit_keep_entities")
+                self.entities.append(entity)
                 # new entity added. Let's check if there are more left...
                 user_input = None
                 if len(self.available_dps_strings()) == 0:

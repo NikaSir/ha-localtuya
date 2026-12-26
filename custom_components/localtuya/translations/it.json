@@ -34,7 +34,10 @@
         "abort": {
             "already_configured": "Il dispositivo è già stato configurato.",
             "device_success": "Dispositivo {dev_name} {action} con successo.",
-            "no_entities": "Non si possono rimuovere tutte le entities da un device.\nPer rimuovere un device, entrarci nel menu Devices, premere sui 3 punti nel riquadro 'Device info', e premere il pulsante Delete."
+            "no_entities": "Non si possono rimuovere tutte le entities da un device.\nPer rimuovere un device, entrarci nel menu Devices, premere sui 3 punti nel riquadro 'Device info', e premere il pulsante Delete.",
+            "device_config_changed": "Il dispositivo è cambiato mentre il modulo era aperto. Riapri le opzioni.",
+            "safe_edit_keep_entities": "La rimozione delle entità in modifica è disabilitata.",
+            "device_exists": "Il dispositivo esiste già. Modificalo."
         },
         "error": {
             "authentication_failed": "Autenticazione fallita. Errore:\n{msg}",
@@ -94,11 +97,11 @@
                     "friendly_name": "Nome",
                     "host": "Host",
                     "device_id": "ID del dispositivo",
-                    "local_key": "Chiave locale",
+                    "local_key": "Dispositivo esistente: lascia vuoto per mantenere la chiave locale. Nuovo dispositivo: inserisci la chiave.",
                     "protocol_version": "Versione del protocollo",
                     "enable_debug": "Abilita il debugging per questo device (il debug va abilitato anche in configuration.yaml)",
                     "scan_interval": "Intervallo di scansione (secondi, solo quando non si aggiorna automaticamente)",
-                    "entities": "Entities (deseleziona un'entity per rimuoverla)"
+                    "entities": "Mantieni tutte le entità esistenti selezionate."
                 }
             },
             "pick_entity_type": {
@@ -164,7 +167,7 @@
                     "fan_speed_min": "Velocità del ventilatore minima",
                     "fan_speed_max": "Velocità del ventilatore massima",
                     "fan_speed_ordered_list": "Elenco delle modalità di velocità del ventilatore (sovrascrive velocità min/max)",
-                    "fan_direction":"DP di direzione del ventilatore",
+                    "fan_direction": "DP di direzione del ventilatore",
                     "fan_direction_forward": "Stringa del DP per avanti",
                     "fan_direction_reverse": "Stringa del DP per indietro",
                     "current_temperature_dp": "Temperatura attuale",

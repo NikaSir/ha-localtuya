@@ -1027,7 +1027,7 @@ class TuyaProtocol(asyncio.Protocol, ContextualLogger):
         self.local_key = self.dispatcher.local_key = cipher.encrypt(
             self.local_key, False, pad=False
         )
-        self.debug("Session key negotiate success! session key: %r", self.local_key)
+        self.debug("Session key negotiation succeeded")
         return True
 
     # adds protocol header (if needed) and encrypts
@@ -1179,7 +1179,7 @@ async def connect(
     """Connect to a device."""
     loop = asyncio.get_running_loop()
     on_connected = loop.create_future()
-    _, protocol = await loop.create_connection(
+    transport, protocol = await loop.create_connection(
         lambda: TuyaProtocol(
             device_id,
             local_key,
@@ -1192,5 +1192,9 @@ async def connect(
         port,
     )
 
-    await asyncio.wait_for(on_connected, timeout=timeout)
+    try:
+        await asyncio.wait_for(on_connected, timeout=timeout)
+    except BaseException:
+        transport.close()
+        raise
     return protocol

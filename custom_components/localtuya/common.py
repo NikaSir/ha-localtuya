@@ -241,7 +241,7 @@ class TuyaDevice(pytuya.TuyaListener, pytuya.ContextualLogger):
                             self._interface = None
 
             except (UnicodeDecodeError, json.decoder.JSONDecodeError) as ex:
-                self.warning("Initial state update failed (%s), trying key update", ex)
+                self.warning("Initial state decode failed; retaining configured key")
                 await self.update_local_key()
 
                 if self._interface is not None:
@@ -282,20 +282,10 @@ class TuyaDevice(pytuya.TuyaListener, pytuya.ContextualLogger):
         self._connect_task = None
 
     async def update_local_key(self):
-        """Retrieve updated local_key from Cloud API and update the config_entry."""
-        dev_id = self._dev_config_entry[CONF_DEVICE_ID]
-        await self._hass.data[DOMAIN][DATA_CLOUD].async_get_devices_list()
-        cloud_devs = self._hass.data[DOMAIN][DATA_CLOUD].device_list
-        if dev_id in cloud_devs:
-            self._local_key = cloud_devs[dev_id].get(CONF_LOCAL_KEY)
-            new_data = self._config_entry.data.copy()
-            new_data[CONF_DEVICES][dev_id][CONF_LOCAL_KEY] = self._local_key
-            new_data[ATTR_UPDATED_AT] = str(int(time.time() * 1000))
-            self._hass.config_entries.async_update_entry(
-                self._config_entry,
-                data=new_data,
-            )
-            self.info("local_key updated for device %s.", dev_id)
+        """Do not overwrite a stored key following an ambiguous connection failure."""
+        # The cloud can be stale or unavailable, and a decode error does not prove
+        # key rotation. Require an explicit, locally verified change in options.
+        self.warning("Automatic local key replacement suppressed; verify the key in device options.")
 
     async def _async_refresh(self, _now):
         if self._interface is not None:

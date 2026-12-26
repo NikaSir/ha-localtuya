@@ -1,0 +1,91 @@
+name: NikaS LocalTuya CI
+on:
+  push:
+    branches:
+      - 'nikas/**'
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  offline-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile component and run offline regression suite
+        run: |
+          python -m compileall -q custom_components/localtuya
+          python -m unittest discover -s tests -p test_safe_edit.py -v
+      - name: Check manifests and all JSON
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          for p in pathlib.Path("custom_components").rglob("*.json"):
+              json.loads(p.read_text())
+          manifest=json.loads(pathlib.Path("custom_components/localtuya/manifest.json").read_text())
+          assert manifest["domain"] == "localtuya"
+          assert manifest["version"] == "5.2.5-beta001"
+          json.loads(pathlib.Path("hacs.json").read_text())
+          PY
+
+  ha-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pull exact Home Assistant 2026.12.3 container
+        run: docker pull ghcr.io/home-assistant/home-assistant:2026.12.3
+      - name: Verify imports, actual HA validators and options flow
+        run: |
+          docker run --rm --network none \
+            -v "$GITHUB_WORKSPACE:/repo:ro" -w /repo \
+            -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/repo:/repo/tests \
+            --entrypoint python ghcr.io/home-assistant/home-assistant:2026.12.3 \
+            -m unittest discover -s tests/ha_runtime -v
+
+  hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: home-assistant/actions/hassfest@master
+
+  hacs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hacs/action@main
+        with:
+          category: integration
+
+  package:
+    runs-on: ubuntu-latest
+    needs: [offline-regression, ha-runtime, hassfest, hacs]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build exact candidate package
+        run: |
+          python - <<'PY'
+          import hashlib,json,pathlib,zipfile
+          root=pathlib.Path("custom_components/localtuya")
+          version=json.loads((root/"manifest.json").read_text())["version"]
+          out=pathlib.Path(f"NikaS_LocalTuya_{version}_test.zip")
+          with zipfile.ZipFile(out,"w",zipfile.ZIP_DEFLATED) as z:
+              for p in sorted(root.rglob("*")):
+                  if p.is_file() and "__pycache__" not in p.parts:
+                      z.write(p,p.as_posix())
+              for p in ["LICENSE","README.md","README_NIKAS.md","UPSTREAM.md","hacs.json"]:
+                  z.write(p,p)
+          assert zipfile.ZipFile(out).testzip() is None
+          digest=hashlib.sha256(out.read_bytes()).hexdigest()
+          pathlib.Path("SHA256SUMS").write_text(f"{digest}  {out.name}\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NikaS-LocalTuya-5.2.5-beta001
+          path: |
+            NikaS_LocalTuya_5.2.5-beta001_test.zip
+            SHA256SUMS
+          if-no-files-found: error

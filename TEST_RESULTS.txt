@@ -1,0 +1,18 @@
+test_add_only_keeps_existing (test_safe_edit.RegressionTests.test_add_only_keeps_existing) ... ok
+test_cancel_add_only_is_read_only (test_safe_edit.RegressionTests.test_cancel_add_only_is_read_only) ... ok
+test_config_diagnostics_do_not_mutate_cloud_cache (test_safe_edit.RegressionTests.test_config_diagnostics_do_not_mutate_cloud_cache) ... ok
+test_conflict_blocks_commit (test_safe_edit.RegressionTests.test_conflict_blocks_commit) ... ok
+test_deselection_blocked (test_safe_edit.RegressionTests.test_deselection_blocked) ... ok
+test_device_diagnostics_are_redacted_and_independent (test_safe_edit.RegressionTests.test_device_diagnostics_are_redacted_and_independent) ... ok
+test_dialog_does_not_substitute_cloud_key (test_safe_edit.RegressionTests.test_dialog_does_not_substitute_cloud_key) ... ok
+test_edit_preserves_registry_and_key (test_safe_edit.RegressionTests.test_edit_preserves_registry_and_key) ... ok
+test_explicit_clearing_keeps_metadata (test_safe_edit.RegressionTests.test_explicit_clearing_keeps_metadata) ... ok
+test_failed_probe_keeps_key (test_safe_edit.RegressionTests.test_failed_probe_keeps_key) ... ok
+test_invalid_key_cache_does_not_overwrite (test_safe_edit.RegressionTests.test_invalid_key_cache_does_not_overwrite) ... ok
+test_probe_only_reads_and_closes (test_safe_edit.RegressionTests.test_probe_only_reads_and_closes) ... ok
+test_verified_explicit_key_change (test_safe_edit.RegressionTests.test_verified_explicit_key_change) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.121s
+
+OK
