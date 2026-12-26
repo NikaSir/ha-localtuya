@@ -1,3 +1,12 @@
+# NikaS LocalTuya — experimental branch
+
+This repository preserves the LocalTuya domain and identity of existing devices/entities.
+It is derived from [rospogrigio/localtuya v5.2.5](https://github.com/rospogrigio/localtuya/tree/v5.2.5), commit `59c95cd06c2696afc98f6bc52d5fa060f3c517da`, under the original GPL-3.0 license.
+NikaS changes are experimental; see [NikaS testing and rollback notes](README_NIKAS.md) and [upstream provenance](UPSTREAM.md).
+Do not delete the configured LocalTuya integration or its registry when upgrading.
+
+## Original upstream README
+
 ![logo](https://github.com/rospogrigio/localtuya-homeassistant/blob/master/img/logo-small.png)
 
 A Home Assistant custom Integration for local handling of Tuya-based devices.

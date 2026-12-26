@@ -88,6 +88,24 @@ class RealHA(unittest.IsolatedAsyncioTestCase):
         }))
         self.assertNotIn("current", entry.data["devices"][ID]["entities"][0])
 
+    async def test_real_form_keeps_binding_not_in_cached_dps(self):
+        flow, dev, entry, cloud, hass = new_flow()
+        entry.data["devices"][ID]["entities"][0]["current"] = 99
+        form = await flow.async_step_edit_device({"selected_device": ID})
+        switch = await flow.async_step_configure_device(form["data_schema"](device_submit(dev)))
+        defaults = {str(k.schema): k.default() for k in switch["data_schema"].schema if callable(k.default)}
+        self.assertEqual(defaults["current"], cf.KEEP_DP)
+        data = switch["data_schema"]({
+            "friendly_name": "Keep switch", "restore_on_reconnect": False,
+            "is_passive_entity": False,
+        })
+        self.assertEqual(data["current"], cf.KEEP_DP)
+        binary = await flow.async_step_configure_entity(data)
+        await flow.async_step_configure_entity(binary["data_schema"]({
+            "friendly_name":"Keep contact","state_on":"True","state_off":"False",
+        }))
+        self.assertEqual(entry.data["devices"][ID]["entities"][0]["current"], 99)
+
     async def test_readonly_diagnostics_on_real_import(self):
         dev, entry, cloud, hass = fixture()
         original = copy.deepcopy(cloud.device_list)

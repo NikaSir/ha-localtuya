@@ -72,7 +72,7 @@ def fixture(cloud_key=NEW):
 
 def flow_fixture():
     dev,entry,cloud,hass=fixture(); registry=Registry()
-    extras={'config_entries':SimpleNamespace(OptionsFlow=OptionsFlow),'schema_defaults':lambda schema,*args,**kw:kw,'options_schema':lambda entities: {},'DEVICE_SCHEMA':{},'platform_schema':fake_platform_schema,'strip_dps_values':lambda data,dps:{k:(int(v.split(' ')[0]) if v in dps else v) for k,v in data.items()},'er':SimpleNamespace(async_get=lambda _:registry,async_entries_for_config_entry=lambda r,_:r.entries),'validate_input':AsyncMock(return_value=[]),'CannotConnect':ConnectionError,'InvalidAuth':ValueError,'EmptyDpsList':RuntimeError,'PICK_ENTITY_SCHEMA':SimpleNamespace(extend=lambda _:{}),'vol':SimpleNamespace(Required=lambda *a,**kw:a[0]),'valid_local_key':lambda k:isinstance(k,str) and len(k)==16,'async_probe_local_key':AsyncMock(return_value=True), 'UNSET_DP':'Not configured (clear DP)'}
+    extras={'config_entries':SimpleNamespace(OptionsFlow=OptionsFlow),'schema_defaults':lambda schema,*args,**kw:kw,'options_schema':lambda entities: {},'DEVICE_SCHEMA':{},'platform_schema':fake_platform_schema,'strip_dps_values':lambda data,dps:{k:(int(v.split(' ')[0]) if v in dps else v) for k,v in data.items()},'er':SimpleNamespace(async_get=lambda _:registry,async_entries_for_config_entry=lambda r,_:r.entries),'validate_input':AsyncMock(return_value=[]),'CannotConnect':ConnectionError,'InvalidAuth':ValueError,'EmptyDpsList':RuntimeError,'PICK_ENTITY_SCHEMA':SimpleNamespace(extend=lambda _:{}),'vol':SimpleNamespace(Required=lambda *a,**kw:a[0]),'valid_local_key':lambda k:isinstance(k,str) and len(k)==16,'async_probe_local_key':AsyncMock(return_value=True), 'UNSET_DP':'Not configured (clear DP)', 'KEEP_DP':'Keep existing DP (not in cached list)'}
     names=['LocalTuyaOptionsFlowHandler','gen_dps_strings','strip_dps_values']
     # Load production helpers as they are introduced by the patch.
     candidates={'replace_device_config','build_device_config','merge_entity_config','selected_entity_ids','valid_local_key'}
@@ -108,6 +108,19 @@ class RegressionTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(result['data_schema']['local_key'],NEW)
         self.assertNotEqual(result['data_schema']['local_key'],OLD)
         self.assertEqual(entry.data['devices'][ID]['local_key'],OLD)
+
+    async def test_dialog_default_selected_entities_is_names(self):
+        f,dev,entry,cloud,hass,registry=flow_fixture()
+        result=await f.async_step_edit_device({'selected_device':ID})
+        self.assertEqual(result['data_schema']['entities'], ['2: Keep switch','3: Keep contact'])
+
+    async def test_keep_existing_dp_not_in_cached_list(self):
+        f,dev,entry,cloud,hass,registry=flow_fixture()
+        entry.data['devices'][ID]['entities'][0]['current']=99
+        await f.async_step_edit_device({'selected_device':ID})
+        await f.async_step_configure_device(device_submit(dev))
+        await self.finish_edit(f,current='Keep existing DP (not in cached list)')
+        self.assertEqual(entry.data['devices'][ID]['entities'][0]['current'],99)
 
     async def test_config_diagnostics_do_not_mutate_cloud_cache(self):
         dev,entry,cloud,hass=fixture(); original=copy.deepcopy(cloud.device_list)

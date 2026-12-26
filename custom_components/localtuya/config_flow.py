@@ -62,6 +62,7 @@ SELECTED_DEVICE = "selected_device"
 
 CUSTOM_DEVICE = "..."
 UNSET_DP = "Not configured (clear DP)"
+KEEP_DP = "Keep existing DP (not in cached list)"
 CLEARABLE_SWITCH_DPS = {"current", "current_consumption", "voltage"}
 
 CONF_ACTIONS = {
@@ -169,6 +170,9 @@ def schema_defaults(schema, dps_list=None, **defaults):
             if value in field_type.container:
                 field.default = vol.default_factory(value)
                 continue
+            if KEEP_DP in field_type.container and field.schema in defaults:
+                field.default = vol.default_factory(KEEP_DP)
+                continue
 
         if field.schema in defaults:
             field.default = vol.default_factory(defaults[field])
@@ -199,7 +203,7 @@ def platform_schema(platform, dps_strings, allow_id=True, yaml=False):
         fields = {
             (vol.Optional(field.schema, default=UNSET_DP)
              if field.schema in CLEARABLE_SWITCH_DPS else field):
-            (vol.In([*dps_strings, UNSET_DP])
+            (vol.In([*dps_strings, UNSET_DP, KEEP_DP])
              if field.schema in CLEARABLE_SWITCH_DPS else validator)
             for field, validator in fields.items()
         }
@@ -216,7 +220,7 @@ def strip_dps_values(user_input, dps_strings):
     """Remove values and keep only index for DPS config items."""
     stripped = {}
     for field, value in user_input.items():
-        if value == UNSET_DP and field in CLEARABLE_SWITCH_DPS:
+        if value in (UNSET_DP, KEEP_DP) and field in CLEARABLE_SWITCH_DPS:
             continue
         if value in dps_strings:
             stripped[field] = int(user_input[field].split(" ")[0])
@@ -620,6 +624,10 @@ class LocalTuyaOptionsFlowHandler(config_entries.OptionsFlow):
         if self.editing_device:
             defaults = deepcopy(self._original_device)
             defaults[CONF_LOCAL_KEY] = ""
+            defaults[CONF_ENTITIES] = [
+                f"{entity[CONF_ID]}: {entity[CONF_FRIENDLY_NAME]}"
+                for entity in self.entities
+            ]
             placeholders = {"for_device": f" for device `{dev_id}`"}
             defaults[CONF_ENABLE_ADD_ENTITIES] = False
             schema = schema_defaults(options_schema(self.entities), **defaults)
